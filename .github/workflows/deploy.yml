@@ -1,0 +1,105 @@
+# FRIDAY's road (week 19, deck 5): test, then staging, then production, with ONE image.
+# Save as .github/workflows/deploy.yml. Converge reads this file's runs by that name, and its jobs by the names
+# test, staging and production, so keep those three names.
+#
+# Before the first run (the setup guide, /tools/deploy-setup.html, has every click):
+#   1. In your repo's Settings, Environments: make "staging" and "production".
+#   2. In each one: a secret RENDER_API_KEY, and the variables RENDER_SERVICE_ID and APP_URL
+#      (https://... with no slash at the end). Your host's own settings live on the host.
+#   3. Fill in the TODOs in scripts/ and friday/health.py, until python -m pytest tests/test_road.py is green.
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy          # one deploy at a time: a second push waits its turn
+  cancel-in-progress: false
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "pytest>=8,<10"
+      - name: Tests, and your test set against the ship bar
+        run: python -m pytest
+        # Your test set (tests/cases.json) needs a model to answer it. Either score answers you saved in the repo,
+        # or give this job a model key: add FRIDAY_API_KEY as a repository secret (Settings, Secrets and variables,
+        # Actions, as in week 10), then take the # off the next two lines. No DATABASE_URL here: tests use SQLite.
+        # env:
+        #   FRIDAY_API_KEY: ${{ secrets.FRIDAY_API_KEY }}
+
+  staging:
+    name: staging
+    needs: test                    # only after the tests pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging           # staging's own settings and secrets
+    permissions:
+      contents: read
+      packages: write              # may push the image to ghcr.io
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build the box once, push it, read its digest
+        id: build
+        run: bash scripts/build_and_push.sh
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Preflight, every setting FRIDAY needs exists on staging
+        run: python scripts/preflight.py
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+      - name: Deploy that exact image to staging
+        run: python scripts/deploy.py "${{ steps.build.outputs.image }}"
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+      - name: Health check, staging answers with this commit
+        run: python scripts/check_health.py "${{ vars.APP_URL }}" "$GITHUB_SHA" staging
+      - name: Write it down
+        run: echo "staging ran ${{ steps.build.outputs.image }} (commit $GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    name: production
+    needs: staging                 # only after staging is healthy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Preflight, every setting FRIDAY needs exists on production
+        run: python scripts/preflight.py
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+      - name: Deploy the same image to production
+        run: python scripts/deploy.py "${{ needs.staging.outputs.image }}"
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+      - name: Health check, production answers with this commit
+        run: python scripts/check_health.py "${{ vars.APP_URL }}" "$GITHUB_SHA" production
+      - name: Write it down
+        run: echo "production ran ${{ needs.staging.outputs.image }} (commit $GITHUB_SHA). Copy both lines into docs/deploys.md." >> "$GITHUB_STEP_SUMMARY"

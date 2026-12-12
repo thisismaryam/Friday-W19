@@ -1,0 +1,39 @@
+# The way back (week 19, deck 5): put an image you shipped before back on production, without building anything.
+# Actions tab, "rollback", Run workflow: paste the digest and the commit of the last good deploy from docs/deploys.md.
+# The run's title says "rollback", which is what the Converge check looks for in your Actions history.
+name: rollback
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "The last good image's digest, sha256:... (from docs/deploys.md)"
+        required: true
+      commit:
+        description: "The commit that image was built from (its /health version)"
+        required: true
+run-name: rollback to ${{ inputs.commit }}
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  production:
+    name: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Deploy the old image to production
+        run: python scripts/deploy.py "ghcr.io/${GITHUB_REPOSITORY,,}@${{ inputs.digest }}"
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+      - name: Health check, production answers with the old commit
+        run: python scripts/check_health.py "${{ vars.APP_URL }}" "${{ inputs.commit }}" production
+      - name: Write it down
+        run: echo "rolled production back to ${{ inputs.digest }} (commit ${{ inputs.commit }}). Note the minutes it took in docs/deploys.md." >> "$GITHUB_STEP_SUMMARY"

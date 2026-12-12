@@ -1,0 +1,15 @@
+# Keep local credentials, Git history, and development artifacts out of the image.
+.env
+.git
+.converge
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+tests/
+.github/
+converge.json
+PLAN.md
+NOTES-w18.md
+diagram-w18.svg
+Week-18.md

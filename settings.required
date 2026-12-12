@@ -1,0 +1,6 @@
+# Every setting FRIDAY reads from its environment, one name per line. The preflight checks the host has each one
+# before it deploys. Add a name here in the same commit as the code that starts reading it.
+FRIDAY_ENV
+FRIDAY_API_KEY
+FRIDAY_VERIFIER_KEY
+DATABASE_URL          # each copy its own free Postgres: staging one, production another (setup guide, step 5)
