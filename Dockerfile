@@ -14,4 +14,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # No ENV with a key/secret/token anywhere: it would be baked into the image.
+EXPOSE 8000
 CMD uvicorn server.server:app --host 0.0.0.0 --port ${PORT:-8000}
