@@ -3,6 +3,7 @@
 FROM python:3.12-slim
 ARG GIT_SHA=unknown
 ENV FRIDAY_VERSION=$GIT_SHA
+
 WORKDIR /app
 
 # Install dependencies before copying application code so source edits reuse this layer.

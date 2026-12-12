@@ -123,6 +123,13 @@ class Postgres:
     def execute(self, sql, params=()):
         return self._run(to_postgres(sql), params)
 
+    def close(self):
+        """Like sqlite3's close(): the server closes each connection when its piece of work is done."""
+        with self.lock:
+            if self.conn is not None:
+                self.conn.close()
+                self.conn = None
+
     def executescript(self, script):
         """Several statements and no values, like sqlite3's executescript(): run as written, with no ? to swap."""
         return self._run(script, None)

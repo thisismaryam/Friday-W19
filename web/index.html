@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FRIDAY Chat</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <h2>FRIDAY</h2>
+    <p><a href="account.html">Sign in</a></p>
+    <div id="chat-box"></div>
+
+    <div class="input-area">
+        <input type="text" id="user-input" placeholder="Type a message..." autocomplete="off" />
+        <button id="send-btn">Send</button>
+        <button id="stop-btn">Stop</button>
+    </div>
+
+    <!-- Load server-reply.js BEFORE app.js -->
+    <script src="server-reply.js" defer></script>
+    <script src="app.js" defer></script>
+</body>
+
+</html>
