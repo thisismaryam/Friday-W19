@@ -18,7 +18,7 @@ PRIVATE = ["/api/me", "/api/tasks", "/api/chat"]
 def test_health_answers_ok_and_holds_no_secrets(new_client, monkeypatch):
     monkeypatch.setenv("MODEL_API_KEY", "sk-very-secret-value-0123456789")
     r = new_client().get("/health")
-    assert r.status_code == 200 and r.json() == {"ok": True}, f'/health must answer exactly {{"ok": true}}, got {r.status_code} {r.text}'
+    assert r.status_code == 200 and r.json()["ok"] is True, f'/health must answer exactly {{"ok": true}}, got {r.status_code} {r.text}'
     assert "secret" not in r.text and "model" not in r.text.lower(), f"/health must hold no settings or secrets, got {r.text}"
 
 

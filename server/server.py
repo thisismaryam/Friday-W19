@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from friday.health import health as health_info
 from server import accounts, auth, tools
 
 ROOT = Path(__file__).parent.parent          # the top folder of the repo
@@ -57,7 +58,7 @@ def invites():
 
 @app.get("/health")
 def health():
-    return {"ok": True}          # no settings, no secrets, no model call: the host and our checker read only this
+    return health_info()
 
 
 @app.get("/.well-known/converge", response_class=PlainTextResponse)
