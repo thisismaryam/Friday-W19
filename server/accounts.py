@@ -5,6 +5,7 @@ Each function below takes an open connection, db, from open_db(). A connection s
 that opened it, and is closed there: sqlite3 refuses to cross threads, and FastAPI runs routes on other threads
 (Week 7, m3).
 """
+import math
 import os
 import time
 
@@ -83,3 +84,65 @@ def finish_task(db, user_id, task_id):
     if cur.rowcount == 0:
         return None
     return {"id": task_id, "done": True}
+
+
+# ------------------------------------------------------------------ the door's limits (week 19)
+
+# plan -> (bucket size, seconds for one token to come back, chats a day)
+PLANS = {"friend": (5, 60, 20), "verifier": (20, 30, 5)}
+DAY = 86400
+
+
+def _by_plan(column):
+    """SQL that picks a number by the row's plan. The numbers are ours, from PLANS, never from a user."""
+    return f"(CASE WHEN plan = 'verifier' THEN {PLANS['verifier'][column]} ELSE {PLANS['friend'][column]} END)"
+
+
+# The bucket as it is right now: what was left, plus what has come back since, never more than its size.
+# CASE, because SQLite and Postgres don't share a name for "the smaller of two numbers".
+REFILLED = f"(tokens + (? - last_refill) / (1.0 * {_by_plan(1)}))"
+FILLED = f"(CASE WHEN {REFILLED} > {_by_plan(0)} THEN {_by_plan(0)} ELSE {REFILLED} END)"
+
+
+def verifier_user(db, name):
+    """(id, name) of this verifier account, created the first time it knocks."""
+    with db:
+        # "00$locked" matches no password, so nobody can sign in to this account through /api/login.
+        db.execute("INSERT INTO users (name, password_hash, plan, daily_limit) VALUES (?, '00$locked', 'verifier', ?) "
+                   "ON CONFLICT (name) DO NOTHING", (name, PLANS["verifier"][2]))
+    return find_user(db, name)[:2]
+
+
+def usage(db, user_id, now):
+    """(plan, chats used today, today's limit). A count left over from an earlier day reads as 0."""
+    plan, used, day, limit = db.execute("SELECT plan, used_today, used_day, daily_limit FROM users WHERE id = ?",
+                                        (user_id,)).fetchone()
+    return plan, (used if day == int(now // DAY) else 0), limit
+
+
+def spend_chat(db, user_id, now):
+    """Takes a bucket token, then counts the chat. Returns None when it may go ahead, else (why not, seconds to wait).
+
+    Every request takes a token, also one the daily limit then refuses, so hammering the door empties the bucket.
+    Each check and its spending are ONE UPDATE, so requests arriving together can't all slip through."""
+    today = int(now // DAY)
+    with db:
+        cur = db.execute(f"UPDATE users SET tokens = {FILLED} - 1, last_refill = ? "
+                         f"WHERE id = ? AND {FILLED} >= 1 RETURNING id",
+                         (now, now, now, user_id, now, now))
+        has_token = cur.fetchone() is not None
+    if not has_token:
+        tokens, plan = db.execute(f"SELECT {FILLED}, plan FROM users WHERE id = ?", (now, now, user_id)).fetchone()
+        return "too many messages, slow down", max(1, math.ceil((1 - tokens) * PLANS[plan][1]))
+    with db:
+        cur = db.execute(
+            "UPDATE users SET used_today = CASE WHEN used_day = ? THEN used_today + 1 ELSE 1 END, used_day = ? "
+            "WHERE id = ? AND (CASE WHEN used_day = ? THEN used_today ELSE 0 END) < daily_limit RETURNING id",
+            (today, today, user_id, today))
+        counted = cur.fetchone() is not None
+    if not counted:
+        plan = db.execute("SELECT plan FROM users WHERE id = ?", (user_id,)).fetchone()[0]
+        # The checker waits out Retry-After, 30 seconds at most, so a verifier is never told longer than one refill,
+        # though its daily count only starts again at midnight UTC. A friend is told the real wait.
+        return "daily limit reached", PLANS[plan][1] if plan == "verifier" else math.ceil(DAY - now % DAY)
+    return None

@@ -141,6 +141,16 @@ def current_user(request: Request):
     #   No cookie, or accounts.session_user(db, token) is None (unknown or expired)? Then
     #   raise HTTPException(status_code=401, detail="sign in first"). Otherwise return the row it found.
     #   Open the connection here and close it here: the route may run on another thread.
+    header = request.headers.get("authorization")
+    if header is not None:    # a verifier knocks with a key instead of a cookie: a wrong key gets no second way in
+        name = auth.verifier_name(header)
+        if name is None:
+            raise HTTPException(status_code=401, detail="sign in first")
+        db = accounts.open_db()
+        try:
+            return accounts.verifier_user(db, name)
+        finally:
+            db.close()
     token = request.cookies.get("session")
     if not token:
         raise HTTPException(status_code=401, detail="sign in first")
@@ -210,11 +220,32 @@ def task_done(task_id: int, user=Depends(current_user)):
 
 @app.post("/api/chat")
 def chat(body: ChatIn, user=Depends(current_user)):
+    # The limits come first, so a refused message never reaches the model.
+    db = accounts.open_db()
+    try:
+        refused = accounts.spend_chat(db, user[0], time.time())
+    finally:
+        db.close()
+    if refused:
+        why, seconds = refused
+        return JSONResponse({"error": why}, status_code=429, headers={"Retry-After": str(seconds)})
     try:
         reply, called = tools.chat_with_tools(body.message, user[0])   # TODOs 6 to 9 live in server/tools.py
     except tools.ModelUnreachable:
         return JSONResponse({"error": "FRIDAY can't reach its model right now. Try again in a minute."}, status_code=503)
     return {"reply": reply, "tools_called": called}
+
+
+@app.get("/api/usage")
+def usage(user=Depends(current_user)):
+    now = time.time()
+    db = accounts.open_db()
+    try:
+        plan, used, limit = accounts.usage(db, user[0], now)
+    finally:
+        db.close()
+    return {"user": user[1], "plan": plan, "used_today": used, "limit_today": limit,
+            "reset_in_s": int(accounts.DAY - now % accounts.DAY)}
 
 
 # ------------------------------------------------------------------ the page, from the same address

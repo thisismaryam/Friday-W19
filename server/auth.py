@@ -5,6 +5,7 @@ password part, with the real round count. server/server.py puts it behind the we
 """
 import hashlib
 import hmac
+import os
 import secrets
 
 ROUNDS = 600_000        # PBKDF2 rounds: what OWASP asks for with SHA-256. The tests turn it down so they run fast.
@@ -39,3 +40,17 @@ def check_password(password, stored):
 def new_token():
     """A wristband: 32 random bytes as 43 URL-safe characters (deck s2-w8-d4, note cookie-flags)."""
     return secrets.token_urlsafe(32)
+
+
+def verifier_name(header):
+    """The verifier account an "Authorization: Bearer <FRIDAY_VERIFIER_KEY>-a" (or -b) header names, else None.
+
+    With no FRIDAY_VERIFIER_KEY set, nothing gets in this way."""
+    key = os.environ.get("FRIDAY_VERIFIER_KEY")
+    scheme, _, token = header.partition(" ")
+    if not key or scheme.lower() != "bearer":
+        return None
+    for name in (key + "-a", key + "-b"):
+        if hmac.compare_digest(token.encode(), name.encode()):
+            return name
+    return None
