@@ -31,8 +31,8 @@ jobs:
       - name: Deploy the old image to production
         run: python scripts/deploy.py "ghcr.io/${GITHUB_REPOSITORY,,}@${{ inputs.digest }}"
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
       - name: Health check, production answers with the old commit
         run: python scripts/check_health.py "${{ vars.APP_URL }}" "${{ inputs.commit }}" production
       - name: Write it down

@@ -47,21 +47,27 @@ def test_preflight_reads_the_names_and_the_host(tmp_path):
     f.write_text("# a comment\nFRIDAY_ENV\n\nFRIDAY_API_KEY   # the model key\n")
     assert preflight.needed_settings(str(f)) == ["FRIDAY_ENV", "FRIDAY_API_KEY"]
     seen = []
-    rows = [{"envVar": {"key": "FRIDAY_ENV", "value": "staging"}, "cursor": "a"}, {"envVar": {"key": "FRIDAY_API_KEY", "value": "x"}, "cursor": "b"}]
-    got = preflight.host_settings("srv-123", "rnd_test", fetch=lambda req: seen.append(req) or rows)
+    def fetch(req):
+        seen.append(req)
+        if b"projectToken" in req.data:
+            return {"data": {"projectToken": {"projectId": "p1", "environmentId": "e1"}}}
+        return {"data": {"variables": {"FRIDAY_ENV": "staging", "FRIDAY_API_KEY": "x", "EMPTY": ""}}}
+
+    got = preflight.host_settings("svc-123", "token", fetch=fetch)
     assert got == {"FRIDAY_ENV", "FRIDAY_API_KEY"}
-    assert seen[0].full_url.startswith("https://api.render.com/v1/services/srv-123/env-vars")
+    assert seen[0].full_url == "https://backboard.railway.com/graphql/v2"
+    assert seen[0].get_header("Project-access-token") == "token"
     names = preflight.needed_settings(str(ROOT / "settings.required"))
     assert "FRIDAY_ENV" in names, "settings.required lists every setting FRIDAY reads, and /health reads FRIDAY_ENV."
 
 
 def test_deploy_asks_for_that_exact_image():
-    got = deploy.deploy_request("srv-123", IMAGE)
-    assert got == ("https://api.render.com/v1/services/srv-123/deploys", {"imageUrl": IMAGE}), f"TODO 3 in scripts/deploy.py: return (url, body) for Render's deploy API. Got {got!r}."
+    update, start = deploy.deploy_requests("svc-123", "env-1", IMAGE)
+    assert "serviceInstanceUpdate" in update[0] and update[1]["input"] == {"source": {"image": IMAGE}}
+    assert "serviceInstanceDeployV2" in start[0] and start[1] == {"serviceId": "svc-123", "environmentId": "env-1"}
     for moving in ("ghcr.io/you/friday:latest", "ghcr.io/you/friday", "ghcr.io/you/friday@sha256:abc"):
         with pytest.raises(ValueError):
-            deploy.deploy_request("srv-123", moving)
-            pytest.fail(f"TODO 3: {moving!r} is not named by a full digest, so it could be a different box: raise ValueError.")
+            deploy.deploy_requests("svc-123", "env-1", moving)
 
 
 def test_the_health_check_wants_this_commit_here():

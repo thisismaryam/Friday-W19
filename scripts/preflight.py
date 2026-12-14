@@ -7,12 +7,14 @@ It reads the names FRIDAY needs from settings.required (one per line), asks the 
 and fails with the missing names. It also checks this job has what it needs to deploy at all.
 Your values are never printed: only names.
 """
-import json
 import os
 import sys
-import urllib.request
+from pathlib import Path
 
-DEPLOY_SETTINGS = ["RENDER_API_KEY", "RENDER_SERVICE_ID", "APP_URL"]   # what this GitHub environment must hold
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import railway  # noqa: E402
+
+DEPLOY_SETTINGS = ["RAILWAY_TOKEN", "RAILWAY_SERVICE_ID", "APP_URL"]   # what this GitHub environment must hold
 
 
 def needed_settings(path="settings.required"):
@@ -34,16 +36,14 @@ def missing_settings(needed, have):
     return sorted(set(needed) - set(have))
 
 
-def host_settings(service_id, api_key, fetch=None):
-    """The names of the settings set on one Render service (Render's API: GET /v1/services/{id}/env-vars)."""
-    url = f"https://api.render.com/v1/services/{service_id}/env-vars?limit=100"
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + api_key, "Accept": "application/json"})
-    if fetch is None:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            rows = json.load(r)
-    else:
-        rows = fetch(req)
-    return {row["envVar"]["key"] for row in rows}
+def host_settings(service_id, token, fetch=None):
+    """The names of the variables set on one Railway service."""
+    project_id, environment_id = railway.where(token, fetch)
+    data = railway.call("query ($projectId: String!, $environmentId: String!, $serviceId: String) "
+                        "{ variables(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId) }",
+                        {"projectId": project_id, "environmentId": environment_id, "serviceId": service_id},
+                        token, fetch)
+    return {name for name, value in data["variables"].items() if value}
 
 
 def main():
@@ -52,7 +52,7 @@ def main():
     if gaps:
         sys.exit("Preflight: this GitHub environment is missing " + ", ".join(gaps) + ". Add them in Settings, Environments (the setup guide shows where).")
     names = needed_settings()
-    gaps = missing_settings(names, host_settings(os.environ["RENDER_SERVICE_ID"], os.environ["RENDER_API_KEY"]))
+    gaps = missing_settings(names, host_settings(os.environ["RAILWAY_SERVICE_ID"], os.environ["RAILWAY_TOKEN"]))
     if gaps:
         sys.exit("Preflight: the host is missing " + ", ".join(gaps) + ". Set them on the host, then run the deploy again. Nothing was deployed.")
     print("Preflight: all " + str(len(names)) + " settings FRIDAY needs exist on the host.")

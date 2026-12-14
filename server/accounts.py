@@ -7,7 +7,9 @@ that opened it, and is closed there: sqlite3 refuses to cross threads, and FastA
 """
 import math
 import os
+import secrets
 import time
+from datetime import datetime, timezone
 
 import friday_db   # your Week 7 module, copied into the top folder of this repo (README, step 1)
 
@@ -56,19 +58,26 @@ def end_session(db, token):
 
 
 def task_dict(row):
-    return {"id": row[0], "title": row[1], "done": bool(row[2])}
+    task = {"id": row[0], "title": row[1], "done": bool(row[2])}
+    if row[3]:
+        task["due"] = row[3]
+    if row[4]:
+        task["repeats"] = row[4]
+    return task
 
 
-def add_task(db, user_id, title):
+def add_task(db, user_id, title, due=None, repeats=None):
     with db:
-        cur = db.execute("INSERT INTO tasks (title, done, user_id) VALUES (?, 0, ?) RETURNING id", (title, user_id))
+        cur = db.execute("INSERT INTO tasks (title, done, user_id, due, repeats) VALUES (?, 0, ?, ?, ?) RETURNING id",
+                         (title, user_id, due, repeats))
         task_id = cur.fetchone()[0]
-    return {"id": task_id, "title": title, "done": False}
+    return task_dict((task_id, title, 0, due, repeats))
 
 
 def list_tasks(db, user_id):
     """Only this person's tasks. The worked example for TODO 5 below."""
-    rows = db.execute("SELECT id, title, done FROM tasks WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()
+    rows = db.execute("SELECT id, title, done, due, repeats FROM tasks WHERE user_id = ? ORDER BY id",
+                      (user_id,)).fetchall()
     return [task_dict(r) for r in rows]
 
 
@@ -89,7 +98,7 @@ def finish_task(db, user_id, task_id):
 # ------------------------------------------------------------------ the door's limits (week 19)
 
 # plan -> (bucket size, seconds for one token to come back, chats a day)
-PLANS = {"friend": (5, 60, 20), "verifier": (20, 30, 5)}
+PLANS = {"friend": (10, 30, 20), "verifier": (30, 30, 5)}
 DAY = 86400
 
 
@@ -120,20 +129,29 @@ def usage(db, user_id, now):
     return plan, (used if day == int(now // DAY) else 0), limit
 
 
-def spend_chat(db, user_id, now):
-    """Takes a bucket token, then counts the chat. Returns None when it may go ahead, else (why not, seconds to wait).
+def take_token(db, user_id, now):
+    """Takes one token from the bucket. Returns None when there was one, else (why not, seconds to wait).
 
-    Every request takes a token, also one the daily limit then refuses, so hammering the door empties the bucket.
-    Each check and its spending are ONE UPDATE, so requests arriving together can't all slip through."""
-    today = int(now // DAY)
+    The check and the spending are ONE UPDATE, so requests arriving together can't all slip through."""
     with db:
         cur = db.execute(f"UPDATE users SET tokens = {FILLED} - 1, last_refill = ? "
                          f"WHERE id = ? AND {FILLED} >= 1 RETURNING id",
                          (now, now, now, user_id, now, now))
         has_token = cur.fetchone() is not None
-    if not has_token:
-        tokens, plan = db.execute(f"SELECT {FILLED}, plan FROM users WHERE id = ?", (now, now, user_id)).fetchone()
-        return "too many messages, slow down", max(1, math.ceil((1 - tokens) * PLANS[plan][1]))
+    if has_token:
+        return None
+    tokens, plan = db.execute(f"SELECT {FILLED}, plan FROM users WHERE id = ?", (now, now, user_id)).fetchone()
+    return "too many messages, slow down", max(1, math.ceil((1 - tokens) * PLANS[plan][1]))
+
+
+def spend_chat(db, user_id, now):
+    """Takes a bucket token, then counts the chat. Returns None when it may go ahead, else (why not, seconds to wait).
+
+    Every request takes a token, also one the daily limit then refuses, so hammering the door empties the bucket."""
+    refused = take_token(db, user_id, now)
+    if refused:
+        return refused
+    today = int(now // DAY)
     with db:
         cur = db.execute(
             "UPDATE users SET used_today = CASE WHEN used_day = ? THEN used_today + 1 ELSE 1 END, used_day = ? "
@@ -146,3 +164,34 @@ def spend_chat(db, user_id, now):
         # though its daily count only starts again at midnight UTC. A friend is told the real wait.
         return "daily limit reached", PLANS[plan][1] if plan == "verifier" else math.ceil(DAY - now % DAY)
     return None
+
+
+def refund_chat(db, user_id, now):
+    """Gives back a counted chat that FRIDAY never answered."""
+    with db:
+        db.execute("UPDATE users SET used_today = used_today - 1 WHERE id = ? AND used_day = ? AND used_today > 0",
+                   (user_id, int(now // DAY)))
+
+
+def log_chat(db, user_id, now):
+    """The meter: one row for each answered chat."""
+    with db:
+        db.execute("INSERT INTO usage_log (user_id, at) VALUES (?, ?)", (user_id, now))
+
+
+# ------------------------------------------------------------------ feedback: only ever your own
+
+def add_feedback(db, user_id, text, message_id=None):
+    feedback_id = secrets.token_hex(8)
+    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with db:
+        db.execute("INSERT INTO feedback (id, user_id, text, message_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                   (feedback_id, user_id, text, message_id, created))
+    return feedback_id
+
+
+def get_feedback(db, user_id, feedback_id):
+    """This person's feedback, or None when it isn't theirs or doesn't exist."""
+    row = db.execute("SELECT id, text, created_at FROM feedback WHERE id = ? AND user_id = ?",
+                     (feedback_id, user_id)).fetchone()
+    return None if row is None else {"id": row[0], "text": row[1], "created_at": row[2]}

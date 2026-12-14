@@ -14,14 +14,27 @@ import os
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 from server import accounts, weather
 
 MAX_TURNS = 10   # deck s2-w8-d1, reel round-trip: after ten turns, FRIDAY stops and says so
 
-SYSTEM = ("You are FRIDAY, a helpful assistant. When the user asks you to add, note or remember a task, call add_task. "
-          "When they ask about the weather, rain, an umbrella or the temperature somewhere, call get_weather with that "
-          "place's latitude and longitude. Answer in one or two short sentences.")
+SYSTEM = ("You are FRIDAY, a small assistant for to-dos and weather. "
+          "Call add_task only when the user asks you to add, note, remember or remind them of something. Just saying "
+          "they forgot something or are going somewhere is not asking. If there is nothing to remember, ask what it is. "
+          "Put a date or time in due, and daily or weekly in repeats. If a date doesn't exist, say so and add nothing. "
+          "Use list_tasks to say what they have to do, and list_tasks then finish_task to mark one done. "
+          "You cannot send notifications: say the task is saved, never that you will ping them. "
+          "If they ask for something no tool can do (booking, paying, deleting tasks), say you can't do that. "
+          "If they ask about weather, call get_weather with that place's latitude and longitude. "
+          "Answer general questions briefly. Answer in one or two short sentences.")
+PAKISTAN = timezone(timedelta(hours=5))     # "today" and "tomorrow" mean the friends' day, not the server's
+
+
+def system_prompt():
+    return SYSTEM + " It is now " + datetime.now(PAKISTAN).strftime("%A %Y-%m-%d %H:%M") + "."
+
 
 # The tool cards (deck s2-w8-d2, note tool-card): a name, a description that briefs the model, and the inputs as a
 # JSON schema. In the OpenAI shape each card is wrapped in {"type": "function", "function": {...}} and the inputs
@@ -33,7 +46,9 @@ TOOLS = [
                        "remember something to do. Don't use it to answer a question. The title is the task in a few words.",
         "parameters": {
             "type": "object",
-            "properties": {"title": {"type": "string", "description": "The task, 1 to 100 characters, e.g. buy milk"}},
+            "properties": {"title": {"type": "string", "description": "The task, 1 to 100 characters, e.g. buy milk"},
+                           "due": {"type": "string", "description": "Optional: YYYY-MM-DD or YYYY-MM-DD HH:MM"},
+                           "repeats": {"type": "string", "enum": ["daily", "weekly"]}},
             "required": ["title"],
         },
     }},
@@ -54,6 +69,16 @@ TOOLS = [
             },
             "required": ["latitude", "longitude"],
         },
+    }},
+    {"type": "function", "function": {
+        "name": "list_tasks",
+        "description": "Lists the signed-in person's tasks with their ids, due dates and whether they are done.",
+        "parameters": {"type": "object", "properties": {}},
+    }},
+    {"type": "function", "function": {
+        "name": "finish_task",
+        "description": "Marks one task done. Call list_tasks first to find its id.",
+        "parameters": {"type": "object", "properties": {"task_id": {"type": "integer"}}, "required": ["task_id"]},
     }},
 ]
 
@@ -92,12 +117,47 @@ def add_task_tool(user_id, args):
     title = args.get("title")
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 100:
         return {"ok": False, "error": "title must be text of 1 to 100 characters"}
+    due, repeats = args.get("due") or None, args.get("repeats") or None
+    if due is not None and not valid_due(due):
+        return {"ok": False, "error": "due must be a real date: YYYY-MM-DD or YYYY-MM-DD HH:MM"}
+    if repeats not in (None, "daily", "weekly"):
+        return {"ok": False, "error": "repeats must be daily or weekly"}
     db = accounts.open_db()   # this tool's own connection, closed below (Week 7: one per piece of work)
     try:
-        task = accounts.add_task(db, user_id, title.strip())
+        task = accounts.add_task(db, user_id, title.strip(), due, repeats)
     finally:
         db.close()
     return {"ok": True, "task": task}
+
+
+def valid_due(due):
+    for shape in ("%Y-%m-%d", "%Y-%m-%d %H:%M"):
+        try:
+            datetime.strptime(due, shape)
+            return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def list_tasks_tool(user_id, args):
+    db = accounts.open_db()
+    try:
+        return {"ok": True, "tasks": accounts.list_tasks(db, user_id)}
+    finally:
+        db.close()
+
+
+def finish_task_tool(user_id, args):
+    task_id = args.get("task_id")
+    if isinstance(task_id, bool) or not isinstance(task_id, int):
+        return {"ok": False, "error": "task_id must be a whole number"}
+    db = accounts.open_db()
+    try:
+        done = accounts.finish_task(db, user_id, task_id)
+    finally:
+        db.close()
+    return {"ok": False, "error": "no such task"} if done is None else {"ok": True, "task": done}
 
 
 def get_weather_tool(user_id, args):
@@ -109,7 +169,8 @@ def get_weather_tool(user_id, args):
     return weather.get_weather(lat, lon, weather.fetch, time.time, weather.CACHE)
 
 
-TOOL_FUNCTIONS = {"add_task": add_task_tool, "get_weather": get_weather_tool}
+TOOL_FUNCTIONS = {"add_task": add_task_tool, "get_weather": get_weather_tool,
+                  "list_tasks": list_tasks_tool, "finish_task": finish_task_tool}
 
 
 def run_tool(call, user_id):
@@ -163,7 +224,7 @@ def chat_with_tools(message, user_id):
     #   - otherwise, for each call in msg["tool_calls"]: run_tool(call, user_id), append the tool message, and add
     #     {"name": call["function"]["name"], "ok": ok} to tools_called.
     #   After MAX_TURNS, return a reply that says FRIDAY stopped after 10 turns, with tools_called.
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": message}]
+    messages = [{"role": "system", "content": system_prompt()}, {"role": "user", "content": message}]
     tools_called = []
     for _ in range(MAX_TURNS):
         reply = call_model(messages)

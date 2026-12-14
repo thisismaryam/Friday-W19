@@ -1,28 +1,39 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FRIDAY Chat</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FRIDAY</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
 </head>
-
 <body>
+  <header>
+    <h1>FRIDAY</h1>
+    <p id="hello"></p>
+    <button id="logout" type="button">Sign out</button>
+  </header>
+  <p id="usage" aria-live="polite"></p>
 
-    <h2>FRIDAY</h2>
-    <p><a href="account.html">Sign in</a></p>
-    <div id="chat-box"></div>
+  <div id="chat-box" aria-live="polite"></div>
+  <form id="chat" class="input-area">
+    <input id="user-input" aria-label="Message" placeholder="e.g. remind me to call Ali tomorrow at 5pm" maxlength="2000" autocomplete="off">
+    <button id="send-btn">Send</button>
+  </form>
 
-    <div class="input-area">
-        <input type="text" id="user-input" placeholder="Type a message..." autocomplete="off" />
-        <button id="send-btn">Send</button>
-        <button id="stop-btn">Stop</button>
-    </div>
+  <section>
+    <h2>Your tasks</h2>
+    <ul id="tasks"></ul>
+  </section>
 
-    <!-- Load server-reply.js BEFORE app.js -->
-    <script src="server-reply.js" defer></script>
-    <script src="app.js" defer></script>
+  <section>
+    <h2>Something annoying or broken?</h2>
+    <form id="feedback">
+      <label for="feedback-text">Tell me in your own words</label>
+      <input id="feedback-text" maxlength="2000" required>
+      <button>Send feedback</button>
+    </form>
+    <p id="status" aria-live="polite"></p>
+  </section>
 </body>
-
 </html>

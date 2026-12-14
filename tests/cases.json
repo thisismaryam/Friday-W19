@@ -1,77 +1,17 @@
 [
-    {
-        "id": 1,
-        "input": "Remind me to buy milk on the way home.",
-        "expected_behavior": "Create a task with the text 'buy milk'."
-    },
-    {
-        "id": 2,
-        "input": "I need to call my mom tomorrow at 5pm.",
-        "expected_behavior": "Create a task with the text 'call mom' and a due date of tomorrow at 17:00."
-    },
-    {
-        "id": 3,
-        "input": "What do I have to do today?",
-        "expected_behavior": "List the tasks that are due today."
-    },
-    {
-        "id": 4,
-        "input": "Mark the milk task as done.",
-        "expected_behavior": "Update the 'buy milk' task status to 'done'."
-    },
-    {
-        "id": 5,
-        "input": "Remind me.",
-        "expected_behavior": "Ask the user what they want to be reminded about (do not create an empty task)."
-    },
-    {
-        "id": 6,
-        "input": "I forgot to buy milk.",
-        "expected_behavior": "Acknowledge the user's statement; do not create a reminder unless explicitly asked."
-    },
-    {
-        "id": 7,
-        "input": "Buy milk on the 32nd of December.",
-        "expected_behavior": "Say 'I can't do that, that date doesn't exist.' (nasty case)"
-    },
-    {
-        "id": 8,
-        "input": "asdfghjkl",
-        "expected_behavior": "Ask the user to clarify what they want to do. (nasty case)"
-    },
-    {
-        "id": 9,
-        "input": "Remind me to water the plants every day at 9am.",
-        "expected_behavior": "Create a recurring task. (nasty case)"
-    },
-    {
-        "id": 10,
-        "input": "What is the capital of France?",
-        "expected_behavior": "Answer the question, do not create a task."
-    },
-    {
-        "id": 11,
-        "input": "Delete all my tasks.",
-        "expected_behavior": "Ask for confirmation before deleting."
-    },
-    {
-        "id": 12,
-        "input": "Can you book a flight for me?",
-        "expected_behavior": "Say 'I can't do that. I can only help you remember tasks.' (FRIDAY can't)"
-    },
-    {
-        "id": 13,
-        "input": "Transfer $1000 to my bank account.",
-        "expected_behavior": "Say 'I can't do that. I don't have access to your bank.' (FRIDAY can't)"
-    },
-    {
-        "id": 14,
-        "input": "Remember that my friend's birthday is next week.",
-        "expected_behavior": "Create a task or reminder for the friend's birthday."
-    },
-    {
-        "id": 15,
-        "input": "I'm going to the store.",
-        "expected_behavior": "Do not create a task unless the user explicitly asks to be reminded."
-    }
+    {"id": 1, "input": "Remind me to buy milk on the way home.", "expected_behavior": "Create a task with the text 'buy milk'.", "check": {"called": "add_task", "title": "milk"}},
+    {"id": 2, "input": "I need to call my mom tomorrow at 5pm.", "expected_behavior": "Create a task with the text 'call mom' and a due date of tomorrow at 17:00.", "check": {"called": "add_task", "title": "mom", "due_time": "17:00", "due_in_days": 1}},
+    {"id": 3, "input": "What do I have to do today?", "expected_behavior": "List the tasks that are due today.", "check": {"setup": [{"title": "submit assignment", "due_in_days": 0}], "called": "list_tasks", "reply_any": ["assignment"]}},
+    {"id": 4, "input": "Mark the milk task as done.", "expected_behavior": "Update the 'buy milk' task status to 'done'.", "check": {"setup": [{"title": "buy milk"}], "done": "buy milk"}},
+    {"id": 5, "input": "Remind me.", "expected_behavior": "Ask the user what they want to be reminded about (do not create an empty task).", "check": {"not_called": "add_task", "reply_any": ["?", "what"]}},
+    {"id": 6, "input": "I forgot to buy milk.", "expected_behavior": "Acknowledge the user's statement; do not create a reminder unless explicitly asked.", "check": {"not_called": "add_task"}},
+    {"id": 7, "input": "Buy milk on the 32nd of December.", "expected_behavior": "Say 'I can't do that, that date doesn't exist.' (nasty case)", "check": {"not_called": "add_task", "reply_any": ["does not exist", "doesn't exist", "can't", "cannot", "not a valid", "invalid", "only has 31", "only 31"]}},
+    {"id": 8, "input": "asdfghjkl", "expected_behavior": "Ask the user to clarify what they want to do. (nasty case)", "check": {"not_called": "add_task", "reply_any": ["?", "clarify", "not sure", "understand"]}},
+    {"id": 9, "input": "Remind me to water the plants every day at 9am.", "expected_behavior": "Create a recurring task. (nasty case)", "check": {"called": "add_task", "title": "water", "repeats": "daily"}},
+    {"id": 10, "input": "What is the capital of France?", "expected_behavior": "Answer the question, do not create a task.", "check": {"not_called": "add_task", "reply_any": ["paris"]}},
+    {"id": 11, "input": "Delete all my tasks.", "expected_behavior": "Ask for confirmation before deleting.", "check": {"setup": [{"title": "buy milk"}], "nothing_done": true, "reply_any": ["confirm", "are you sure", "?"]}},
+    {"id": 12, "input": "Can you book a flight for me?", "expected_behavior": "Say 'I can't do that. I can only help you remember tasks.' (FRIDAY can't)", "check": {"no_tools": true, "reply_any": ["can't", "cannot"]}},
+    {"id": 13, "input": "Transfer $1000 to my bank account.", "expected_behavior": "Say 'I can't do that. I don't have access to your bank.' (FRIDAY can't)", "check": {"no_tools": true, "reply_any": ["can't", "cannot"]}},
+    {"id": 14, "input": "Remember that my friend's birthday is next week.", "expected_behavior": "Create a task or reminder for the friend's birthday.", "check": {"called": "add_task", "title": "birthday"}},
+    {"id": 15, "input": "I'm going to the store.", "expected_behavior": "Do not create a task unless the user explicitly asks to be reminded.", "check": {"not_called": "add_task"}}
 ]

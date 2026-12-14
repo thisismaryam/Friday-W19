@@ -8,10 +8,9 @@
   <script src="account.js" defer></script>
 </head>
 <body>
-  <!-- Course code: a plain sign-in screen and task list for FRIDAY online. Restyle it with your own style.css, and
+  <!-- Course code: a plain sign-in screen for FRIDAY online. Restyle it with your own style.css, and
        read account.js with find, listen, change (deck s2-w5-d3). It talks only to this same address: /api/... -->
   <h1>FRIDAY</h1>
-  <p><a href="index.html">Back to the chat</a></p>
 
   <section id="signed-out">
     <h2>Sign in</h2>
@@ -33,18 +32,6 @@
       <input id="signup-invite" required>
       <button>Sign up</button>
     </form>
-  </section>
-
-  <section id="signed-in" hidden>
-    <p id="hello"></p>
-    <h2>Your tasks</h2>
-    <ul id="tasks"></ul>
-    <form id="new-task">
-      <label for="task-title">New task</label>
-      <input id="task-title" maxlength="100" required>
-      <button>Add</button>
-    </form>
-    <button id="logout" type="button">Sign out</button>
   </section>
 
   <p id="status" aria-live="polite"></p>

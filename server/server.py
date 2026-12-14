@@ -9,6 +9,7 @@ Fill in the TODOs one at a time and run python -m pytest after each: every red t
 Each TODO says which deck and card teach it.
 """
 import hmac
+import json
 import os
 import time
 from pathlib import Path
@@ -47,6 +48,11 @@ class TaskIn(BaseModel):
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+
+
+class FeedbackIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    message_id: str | None = Field(default=None, max_length=100)
 
 
 def invites():
@@ -229,11 +235,27 @@ def chat(body: ChatIn, user=Depends(current_user)):
     if refused:
         why, seconds = refused
         return JSONResponse({"error": why}, status_code=429, headers={"Retry-After": str(seconds)})
+    answered = False
     try:
         reply, called = tools.chat_with_tools(body.message, user[0])   # TODOs 6 to 9 live in server/tools.py
+        answered = True
     except tools.ModelUnreachable:
         return JSONResponse({"error": "FRIDAY can't reach its model right now. Try again in a minute."}, status_code=503)
-    return {"reply": reply, "tools_called": called}
+    finally:
+        if not answered:               # a chat FRIDAY never answered doesn't count against the daily limit
+            db = accounts.open_db()
+            try:
+                accounts.refund_chat(db, user[0], time.time())
+            finally:
+                db.close()
+    now = time.time()
+    db = accounts.open_db()
+    try:
+        accounts.log_chat(db, user[0], now)
+        _, used, limit = accounts.usage(db, user[0], now)
+    finally:
+        db.close()
+    return {"reply": reply or "Done.", "tools_called": called, "usage": {"used_today": used, "limit_today": limit}}
 
 
 @app.get("/api/usage")
@@ -241,11 +263,44 @@ def usage(user=Depends(current_user)):
     now = time.time()
     db = accounts.open_db()
     try:
+        refused = accounts.take_token(db, user[0], now)     # reading is not a chat, but it does spend from the bucket
+        if refused:
+            why, seconds = refused
+            return JSONResponse({"error": why}, status_code=429, headers={"Retry-After": str(seconds)})
         plan, used, limit = accounts.usage(db, user[0], now)
     finally:
         db.close()
     return {"user": user[1], "plan": plan, "used_today": used, "limit_today": limit,
             "reset_in_s": int(accounts.DAY - now % accounts.DAY)}
+
+
+# ------------------------------------------------------------------ feedback and the changelog
+
+@app.post("/api/feedback", status_code=201)
+def post_feedback(body: FeedbackIn, user=Depends(current_user)):
+    db = accounts.open_db()
+    try:
+        return {"id": accounts.add_feedback(db, user[0], body.text, body.message_id)}
+    finally:
+        db.close()
+
+
+@app.get("/api/feedback/{feedback_id}")
+def read_feedback(feedback_id: str, user=Depends(current_user)):
+    db = accounts.open_db()
+    try:
+        found = accounts.get_feedback(db, user[0], feedback_id)
+    finally:
+        db.close()
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such feedback")    # never 403
+    return found
+
+
+@app.get("/api/changes")
+def changes():
+    """The public changelog, from changes.json: add one entry for each fix you ship."""
+    return json.loads((ROOT / "changes.json").read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ the page, from the same address

@@ -1,3 +1,5 @@
+> This project deploys to Railway: follow [docs/railway-setup.md](docs/railway-setup.md). The Render notes below are the course's original kit.
+
 # FRIDAY's road kit (week 19)
 
 Everything a change needs to travel from a commit to your live FRIDAY: tests, one build, staging, then production,

@@ -111,7 +111,7 @@ def test_the_model_sees_both_tool_cards(signed_in, fake_model):
     assert m.bodies, "TODO 8 in server/tools.py: /api/chat should call the model through call_model"
     sent = m.bodies[0]
     names = [t.get("function", {}).get("name") for t in sent.get("tools", [])]
-    assert names == ["add_task", "get_weather"], f"TODO 7 (send body['tools']) and TODO 6 (the get_weather card): the model was shown {names}"
+    assert names == ["add_task", "get_weather", "list_tasks", "finish_task"], f"TODO 7 (send body['tools']) and TODO 6 (the get_weather card): the model was shown {names}"
     card = sent["tools"][1]
     assert card["type"] == "function" and set(card["function"]["parameters"]["required"]) == {"latitude", "longitude"}, (
         f"TODO 6: get_weather's parameters need latitude and longitude, both required; got {card}")
@@ -124,7 +124,8 @@ def test_an_add_task_request_adds_the_task_and_answers_with_the_same_id(signed_i
     m = fake_model([asks(("call_7", "add_task", {"title": "buy milk"})), says("Added buy milk.")])
     r = c.post("/api/chat", json={"message": "Please add a task: buy milk"})
     assert r.status_code == 200, f"TODO 8 in server/tools.py: /api/chat answers 200, got {r.status_code} {r.text}"
-    assert r.json() == {"reply": "Added buy milk.", "tools_called": [{"name": "add_task", "ok": True}]}, f"TODO 8: got {r.json()}"
+    assert r.json() == {"reply": "Added buy milk.", "tools_called": [{"name": "add_task", "ok": True}],
+                        "usage": {"used_today": 1, "limit_today": 20}}, f"TODO 8: got {r.json()}"
     assert len(m.bodies) == 2, f"TODO 8: after a tool ask, send the result and call the model again; it was called {len(m.bodies)} time(s)"
     second = m.bodies[1]["messages"]
     assert second[-2].get("tool_calls"), "TODO 8 (spot lost-ask): keep the model's own reply, tool_calls included, in the messages"

@@ -1,7 +1,6 @@
 # Keep local credentials, Git history, and development artifacts out of the image.
 .env
 .git
-.converge
 __pycache__/
 *.pyc
 .pytest_cache/

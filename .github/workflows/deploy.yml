@@ -4,7 +4,7 @@
 #
 # Before the first run (the setup guide, /tools/deploy-setup.html, has every click):
 #   1. In your repo's Settings, Environments: make "staging" and "production".
-#   2. In each one: a secret RENDER_API_KEY, and the variables RENDER_SERVICE_ID and APP_URL
+#   2. In each one: a secret RAILWAY_TOKEN, and the variables RAILWAY_SERVICE_ID and APP_URL
 #      (https://... with no slash at the end). Your host's own settings live on the host.
 #   3. Fill in the TODOs in scripts/ and friday/health.py, until python -m pytest tests/test_road.py is green.
 name: deploy
@@ -32,13 +32,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install "pytest>=8,<10"
-      - name: Tests, and your test set against the ship bar
+      - name: Tests
         run: python -m pytest
-        # Your test set (tests/cases.json) needs a model to answer it. Either score answers you saved in the repo,
-        # or give this job a model key: add FRIDAY_API_KEY as a repository secret (Settings, Secrets and variables,
-        # Actions, as in week 10), then take the # off the next two lines. No DATABASE_URL here: tests use SQLite.
-        # env:
-        #   FRIDAY_API_KEY: ${{ secrets.FRIDAY_API_KEY }}
+      # The ship bar: your test set, answered by the real model. Needs the repository secret MODEL_API_KEY and the
+      # repository variables MODEL_BASE_URL and FRIDAY_MODEL (Settings, Secrets and variables, Actions).
+      - name: Test set against the ship bar
+        run: python scripts/run_cases.py --bar 12
+        env:
+          MODEL_BASE_URL: ${{ vars.MODEL_BASE_URL }}
+          FRIDAY_MODEL: ${{ vars.FRIDAY_MODEL }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
 
   staging:
     name: staging
@@ -64,14 +67,14 @@ jobs:
       - name: Preflight, every setting FRIDAY needs exists on staging
         run: python scripts/preflight.py
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
           APP_URL: ${{ vars.APP_URL }}
       - name: Deploy that exact image to staging
         run: python scripts/deploy.py "${{ steps.build.outputs.image }}"
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
       - name: Health check, staging answers with this commit
         run: python scripts/check_health.py "${{ vars.APP_URL }}" "$GITHUB_SHA" staging
       - name: Write it down
@@ -91,14 +94,14 @@ jobs:
       - name: Preflight, every setting FRIDAY needs exists on production
         run: python scripts/preflight.py
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
           APP_URL: ${{ vars.APP_URL }}
       - name: Deploy the same image to production
         run: python scripts/deploy.py "${{ needs.staging.outputs.image }}"
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
       - name: Health check, production answers with this commit
         run: python scripts/check_health.py "${{ vars.APP_URL }}" "$GITHUB_SHA" production
       - name: Write it down
